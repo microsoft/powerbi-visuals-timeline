@@ -1246,17 +1246,17 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             .classed(Timeline.TimelineSelectors.AutoAdjustedLayout.className, isAutoAdjustEnabled)
             .style("overflow-x", Timeline.DefaultOverflow)
             .style("overflow-y", Timeline.DefaultOverflow)
-                .style("padding-top", pixelConverter.toString(layoutPadding.top))
-                .style("padding-bottom", pixelConverter.toString(layoutPadding.bottom))
+            .style("padding-top", pixelConverter.toString(layoutPadding.top))
+            .style("padding-bottom", pixelConverter.toString(layoutPadding.bottom))
             .style("height", pixelConverter.toString(viewport.height))
             .style("width", pixelConverter.toString(viewport.width));
     }
 
-            private static GET_LAYOUT_PADDING(layoutSettings: LayoutSettingsCard): { top: number; bottom: number } {
-            return layoutSettings.autoAdjust.value
-                ? { top: 0, bottom: 0 }
-                : { top: layoutSettings.topPadding.value, bottom: layoutSettings.bottomPadding.value };
-            }
+    private static GET_LAYOUT_PADDING(layoutSettings: LayoutSettingsCard): { top: number; bottom: number } {
+        return layoutSettings.autoAdjust.value
+            ? { top: 0, bottom: 0 }
+            : { top: layoutSettings.topPadding.value, bottom: layoutSettings.bottomPadding.value };
+    }
 
     private adjustHeightOfElements(timelineProperties: ITimelineProperties, settings: TimeLineSettingsModel): ITimelineProperties {
         const newTimelineProperties: ITimelineProperties = {...timelineProperties};
