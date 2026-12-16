@@ -48,6 +48,10 @@ export class VisualBuilder extends VisualBuilderBase<Timeline> {
         };
     }
 
+    public get visualPublic() {
+        return this.visual;
+    }
+
     private jsonFilters: powerbiVisualsApi.IFilter[] = [];
 
     constructor(width: number, height: number) {
@@ -63,17 +67,16 @@ export class VisualBuilder extends VisualBuilderBase<Timeline> {
     }
 
     public get rootElement(): HTMLElement {
-        return this.element.querySelector<HTMLElement>(".timeline-component");
+        return this.element.querySelector<HTMLElement>(".timeline-component")!;
     }
 
     public get mainElement(): SVGElement {
-        return this.element.querySelector<SVGElement>("svg.timeline");
+        return this.element.querySelector<SVGElement>("svg.timeline")!;
     }
 
     public get headerElement(): SVGElement {
-        return this.element
-            .querySelector("div.timeline-component")
-            .querySelector("div")
+        return this.rootElement
+            .querySelector("div.timelineHeader")
             .querySelector<SVGElement>("svg");
     }
 
@@ -103,15 +106,25 @@ export class VisualBuilder extends VisualBuilderBase<Timeline> {
     }
 
     public get timelineSlicer(): SVGGElement {
-        return this.headerElement.querySelector<SVGGElement>("g.timelineSlicer");
+        return this.periodSlicerGroup;
+    }
+
+    public get footerElement(): SVGElement {
+        return this.rootElement
+            .querySelector("div.timelineFooter")
+            .querySelector<SVGElement>("svg");
+    }
+
+    public get periodSlicerGroup(): SVGGElement | null {
+        return this.rootElement.querySelector<SVGGElement>("g.timelineSlicer");
     }
 
     public get periodSlicer(): SVGRectElement {
-        return this.timelineSlicer.querySelector("rect.periodSlicerRect");
+        return this.periodSlicerGroup.querySelector("rect.periodSlicerRect");
     }
 
     public get periodSlicerSelectionRects(): NodeListOf<SVGRectElement> {
-        return this.timelineSlicer.querySelectorAll<SVGRectElement>("rect.periodSlicerSelectionRect");
+        return this.periodSlicerGroup.querySelectorAll<SVGRectElement>("rect.periodSlicerSelectionRect");
     }
 
     public get cellRects(): NodeListOf<SVGRectElement> {
