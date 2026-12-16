@@ -26,26 +26,25 @@
 
 import "../style/visual.less";
 
-import {select as d3Select, selectAll as d3SelectAll, Selection as D3Selection,} from "d3-selection";
+import { select as d3Select, selectAll as d3SelectAll, Selection as d3Selection } from "d3-selection";
 
-import {D3DragEvent} from "d3-drag";
+import { D3DragEvent } from "d3-drag";
 
-import {arc as d3Arc} from "d3-shape";
+import { arc as d3Arc } from "d3-shape";
 
 import powerbiVisualsApi from "powerbi-visuals-api";
-import powerbi from "powerbi-visuals-api";
 
-import {AdvancedFilter, IFilterColumnTarget,} from "powerbi-models";
+import { AdvancedFilter, IAdvancedFilterCondition, IFilterColumnTarget } from "powerbi-models";
 
-import {CssConstants, manipulation as svgManipulation,} from "powerbi-visuals-utils-svgutils";
+import { CssConstants, manipulation as svgManipulation } from "powerbi-visuals-utils-svgutils";
 
-import {pixelConverter} from "powerbi-visuals-utils-typeutils";
+import { pixelConverter } from "powerbi-visuals-utils-typeutils";
 
-import {interfaces as formattingInterfaces, textMeasurementService} from "powerbi-visuals-utils-formattingutils";
+import { interfaces as formattingInterfaces, textMeasurementService } from "powerbi-visuals-utils-formattingutils";
 
-import {interactivityFilterService} from "powerbi-visuals-utils-interactivityutils";
+import { interactivityFilterService } from "powerbi-visuals-utils-interactivityutils";
 
-import {dataLabelInterfaces, dataLabelUtils,} from "powerbi-visuals-utils-chartutils";
+import { dataLabelInterfaces, dataLabelUtils } from "powerbi-visuals-utils-chartutils";
 
 import {
     ICursorDataPoint,
@@ -58,30 +57,42 @@ import {
     ITimelineSelectors,
 } from "./dataInterfaces";
 
-import {GranularityData} from "./granularity/granularityData";
-import {GranularityNames} from "./granularity/granularityNames";
-import {GranularityType} from "./granularity/granularityType";
+import { GranularityData } from "./granularity/granularityData";
+import { GranularityNames } from "./granularity/granularityNames";
+import { GranularityType } from "./granularity/granularityType";
+import { GranularityLabel, granularityLabels, granularityLevels } from "./granularity/granularityLabel";
+import {
+    IPeriodSlicerPlacement,
+    PeriodSlicerHorizontalPosition,
+    PeriodSlicerPosition,
+    periodSlicerPlacements,
+} from "./granularity/periodSlicerPosition";
 
-import {ITimelineDatePeriod, ITimelineDatePeriodBase,} from "./datePeriod/datePeriod";
+import { ITimelineDatePeriod, ITimelineDatePeriodBase } from "./datePeriod/datePeriod";
 
-import {DatePeriodBase} from "./datePeriod/datePeriodBase";
+import { DatePeriodBase } from "./datePeriod/datePeriodBase";
 
-import {Calendar, CalendarFormat, WeekdayFormat} from "./calendars/calendar";
-import {Utils} from "./utils";
-import {WeekStandard} from "./calendars/weekStandard";
-import {CalendarFactory} from "./calendars/calendarFactory";
+import { Calendar, CalendarFormat, CalendarFormattingSettings, WeekdayFormat } from "./calendars/calendar";
+import { Utils } from "./utils";
+import { WeekStandard } from "./calendars/weekStandard";
+import { CalendarFactory } from "./calendars/calendarFactory";
 import {
     CalendarSettingsCard,
     CellsSettingsCard,
+    GranularitySettingsCard,
+    LayoutSettingsCard,
     RangeHeaderSettingsCard,
     TimeLineSettingsModel,
 } from "./timeLineSettingsModel";
-import {FormattingSettingsService} from "powerbi-visuals-utils-formattingmodel";
-import ISelectionManager = powerbiVisualsApi.extensibility.ISelectionManager;
+import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
 import extractFilterColumnTarget = interactivityFilterService.extractFilterColumnTarget;
-import {Month} from "./calendars/month";
-import {Weekday} from "./calendars/weekday";
-import {Behavior} from "./behavior";
+import { Month } from './calendars/month';
+import { Weekday } from "./calendars/weekday";
+import { Behavior } from "./behavior";
+
+import ISelectionManager = powerbiVisualsApi.extensibility.ISelectionManager;
+import ISQExpr = powerbiVisualsApi.data.ISQExpr
+import IViewport = powerbiVisualsApi.IViewport;
 
 interface IAdjustedFilterDatePeriod {
     period: DatePeriodBase;
@@ -106,7 +117,8 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         granularity: GranularityType,
         calendar: Calendar,
     ) {
-        return this.SELECT_PERIOD(datePeriod, granularity, calendar, Utils.RESET_TIME(new Date()));
+        const currentDate: Date = Utils.RESET_TIME(new Date());
+        return this.SELECT_PERIOD(datePeriod, granularity, calendar, currentDate);
     }
 
     public CONVERTER(
@@ -139,7 +151,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             }];
         }
 
-        const {weekStandard, calendarFormat, weekDayFormat} = Timeline.computeCalendarFormat(this.visualSettings);
+        const { weekStandard, calendarFormat, weekDayFormat } = Timeline.computeCalendarFormat(this.visualSettings);
 
         const isCalendarChanged: boolean = previousCalendar
             && previousCalendar.isChanged(calendarFormat, weekDayFormat, weekStandard);
@@ -150,12 +162,11 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         }
 
         if (!initialized || isCalendarChanged) {
-            calendar = new CalendarFactory().create(weekStandard, calendarFormat, weekDayFormat);
-            const granularity: GranularityType = this.visualSettings.granularity.granularity.value
-                    ? <GranularityType>this.visualSettings.granularity.granularity.value.value
-                    : GranularityType.month;
+            const calendarFormattingSettings: CalendarFormattingSettings = { treatAsEndOfFiscalYear: this.visualSettings.calendar.treatAsEndOfFiscalYear.value };
 
-                this.timelineData.currentGranularity = this.timelineGranularityData.getGranularity(granularity);
+            calendar = new CalendarFactory().create(weekStandard, calendarFormat, weekDayFormat, calendarFormattingSettings);
+            const granularity: GranularityType = this.getGranularityType();
+            this.timelineData.currentGranularity = this.timelineGranularityData.getGranularity(granularity);
         } else {
             calendar = previousCalendar;
 
@@ -167,10 +178,6 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
         const category: powerbiVisualsApi.DataViewCategoryColumn = dataView.categorical.categories[0];
         this.timelineData.filterColumnTarget = extractFilterColumnTarget(category);
-
-        if (category.source.type.numeric) {
-            (<any>(this.timelineData.filterColumnTarget)).ref = "Date";
-        }
 
         if (isCalendarChanged && startDate && endDate) {
             Utils.UNSEPARATE_SELECTION(this.timelineData.currentGranularity.getDatePeriods());
@@ -228,7 +235,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 : Weekday.Sunday,
         }
 
-        return {weekStandard, calendarFormat, weekDayFormat};
+        return { weekStandard, calendarFormat, weekDayFormat };
     }
 
     public static SELECT_PERIOD(
@@ -291,12 +298,14 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         }
 
         const dataView: powerbiVisualsApi.DataView = options.dataViews[0];
-        const columnExp: any = dataView.categorical.categories[0].source.expr;
+        const columnExp: ISQExpr = dataView.categorical.categories[0].source.expr;
 
-        const valueType: string = columnExp
+        // Read column name from hierarchy if possible.
+        const valueType: string = (columnExp && 'level' in columnExp && typeof columnExp.level === 'string')
             ? columnExp.level
             : null;
 
+        // Check if the column is of type date or numeric (inside the hierarchy)
         if (!(dataView.categorical.categories[0].source.type.dateTime
             || (dataView.categorical.categories[0].source.type.numeric
                 && (valueType === "Year" || valueType === "Date")))) {
@@ -350,6 +359,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
     private static LabelSizeFactor: number = 1.5;
     private static TimelinePropertiesHeightOffset: number = 30;
+    private static PeriodSlicerCenterDivider: number = 2;
 
     private static DefaultCursorDatapointX: number = 0;
     private static DefaultCursorDatapointY: number = 0;
@@ -383,10 +393,13 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
     };
 
     private static TimelineSelectors: ITimelineSelectors = {
+        AutoAdjustedLayout: CssConstants.createClassAndSelector("autoAdjustedLayout"),
         Cell: CssConstants.createClassAndSelector("cell"),
         CellRect: CssConstants.createClassAndSelector("cellRect"),
         CellsArea: CssConstants.createClassAndSelector("cellsArea"),
         CursorsArea: CssConstants.createClassAndSelector("cursorsArea"),
+        Footer: CssConstants.createClassAndSelector("timelineFooter"),
+        Header: CssConstants.createClassAndSelector("timelineHeader"),
         LowerTextArea: CssConstants.createClassAndSelector("lowerTextArea"),
         LowerTextCell: CssConstants.createClassAndSelector("lowerTextCell"),
         MainArea: CssConstants.createClassAndSelector("mainArea"),
@@ -440,14 +453,27 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         const labelSize: number = pixelConverter.fromPointToPixel(this.visualSettings.labels.textSize.value);
 
         if (this.visualSettings.labels.show.value) {
-            const granularityOffset: number = this.visualSettings.labels.displayAll.value ? granularityType + 1 : 1;
+
+            let granularityOffset: number = 1;
+            if (this.visualSettings.labels.displayAll.value) {
+                granularityOffset += granularityType;
+            } else {
+                const labelsToCheck: GranularityLabel[] = granularityLevels[granularityType] || [];
+                granularityOffset += labelsToCheck.reduce((offset, label) => {
+                    return offset + (this.visualSettings.labels[label].value ? 1 : 0)
+                }, 0);
+            }
 
             this.timelineProperties.cellsYPosition += labelSize
                 * Timeline.LabelSizeFactor
                 * granularityOffset;
         }
 
-        const svgHeight: number = Math.max(0, viewport.height - timelineMargins.TopMargin);
+        const layoutPadding = Timeline.GET_LAYOUT_PADDING(this.visualSettings.layout);
+        const svgHeight: number = Math.max(
+            0,
+            viewport.height - timelineMargins.TopMargin - layoutPadding.top - layoutPadding.bottom,
+        );
 
         const height: number = Math.max(timelineMargins.MinCellHeight,
             Math.min(
@@ -455,6 +481,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 svgHeight
                 - this.timelineProperties.cellsYPosition
                 - Timeline.TimelinePropertiesHeightOffset
+                - this.timelineProperties.footerHeight
                 + (Timeline.TimelineMargins.LegendHeight - this.timelineProperties.legendHeight),
             ));
 
@@ -522,7 +549,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
             this.visualSettings.labels.fontColor.value.value = foreground.value;
 
-            this.visualSettings.cursor.color.value.value = foreground.value;
+            this.visualSettings.cells.edgeColor.value.value = foreground.value;
         }
     }
 
@@ -532,29 +559,31 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
     public timelineData: ITimelineData;
     public calendar: Calendar;
 
-    private visualSettings: TimeLineSettingsModel;
+    public visualSettings: TimeLineSettingsModel;
     private formattingSettingsService: FormattingSettingsService;
 
     private timelineProperties: ITimelineProperties;
 
     private timelineGranularityData: GranularityData;
 
-    private rootSelection: D3Selection<any, any, any, any>;
-    private headerWrapperSelection: D3Selection<any, any, any, any>;
-    private headerSelection: D3Selection<any, any, any, any>;
-    private mainSvgSelection: D3Selection<any, any, any, any>;
-    private mainSvgWrapperSelection: D3Selection<any, any, any, any>;
+    private rootSelection: d3Selection<HTMLDivElement, unknown, null, undefined>;
+    private headerWrapperSelection: d3Selection<HTMLDivElement, unknown, null, undefined>;
+    private headerSelection: d3Selection<SVGSVGElement, unknown, null, undefined>;
+    private footerWrapperSelection: d3Selection<HTMLDivElement, unknown, null, undefined>;
+    private footerSelection: d3Selection<SVGSVGElement, unknown, null, undefined>;
+    private mainSvgSelection: d3Selection<SVGSVGElement, unknown, null, undefined>;
+    private mainSvgWrapperSelection: d3Selection<HTMLDivElement, unknown, null, undefined>;
 
-    private rangeTextSelection: D3Selection<any, any, any, any>;
-    private mainGroupSelection: D3Selection<any, any, any, any>;
-    private yearLabelsSelection: D3Selection<any, any, any, any>;
-    private quarterLabelsSelection: D3Selection<any, any, any, any>;
-    private monthLabelsSelection: D3Selection<any, any, any, any>;
-    private weekLabelsSelection: D3Selection<any, any, any, any>;
-    private dayLabelsSelection: D3Selection<any, any, any, any>;
-    private cellsSelection: D3Selection<any, any, any, any>;
-    private cursorGroupSelection: D3Selection<any, any, any, any>;
-    private selectorSelection: D3Selection<any, any, any, any>;
+    private rangeTextSelection: d3Selection<SVGTextElement, unknown, null, undefined>;
+    private mainGroupSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private yearLabelsSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private quarterLabelsSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private monthLabelsSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private weekLabelsSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private dayLabelsSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private cellsSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private cursorGroupSelection: d3Selection<SVGGElement, unknown, null, undefined>;
+    private selectorSelection: d3Selection<SVGGElement, unknown, null, undefined>;
 
     private options: powerbiVisualsApi.extensibility.visual.VisualUpdateOptions;
     private dataView: powerbiVisualsApi.DataView;
@@ -567,6 +596,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
     private prevFilteredEndDate: Date | null = null;
 
     private initialized: boolean;
+    private viewport: IViewport;
 
     private host: powerbiVisualsApi.extensibility.visual.IVisualHost;
 
@@ -602,6 +632,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             cellWidth: Timeline.TimelineMargins.CellWidth,
             cellsYPosition: Timeline.TimelineMargins.TopMargin * Timeline.CellsYPositionFactor + Timeline.CellsYPositionOffset,
             elementWidth: Timeline.TimelineMargins.ElementWidth,
+            footerHeight: 0,
             leftMargin: Timeline.TimelineMargins.LeftMargin,
             legendHeight: Timeline.TimelineMargins.LegendHeight,
             rightMargin: Timeline.TimelineMargins.RightMargin,
@@ -616,13 +647,13 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             .classed("timeline-component", true);
 
         this.headerWrapperSelection = this.rootSelection
-            .append("div");
+            .append("div")
+            .classed(Timeline.TimelineSelectors.Header.className, true);
 
         this.headerSelection = this.headerWrapperSelection
             .append("svg")
             .attr("width", "100%")
-            .style("display", "block")
-            .style("position", "absolute");
+            .style("display", "block");
 
         this.mainSvgWrapperSelection = this.rootSelection
             .append("div")
@@ -632,7 +663,28 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             .append("svg")
             .classed(Timeline.TimelineSelectors.TimelineVisual.className, true);
 
+        this.footerWrapperSelection = this.rootSelection
+            .append("div")
+            .classed(Timeline.TimelineSelectors.Footer.className, true);
+
+        this.footerSelection = this.footerWrapperSelection
+            .append("svg")
+            .attr("width", "100%")
+            .style("display", "block");
+
         this.addElements();
+
+        let ticking = false;
+        this.rootSelection.on("scroll", (event) => {
+            if (!ticking) {
+                window.requestAnimationFrame(() => {
+                    const target = event.target as HTMLDivElement;
+                    this.translateStickyElements(target?.scrollLeft || 0, this.svgWidth);
+                    ticking = false;
+                });
+                ticking = true;
+            }
+        });
     }
 
     public clearUserSelection(): void {
@@ -674,11 +726,11 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
             this.options = options;
             this.dataView = options.dataViews[0];
+            this.viewport = options.viewport;
             // it contains dates from data view.
             this.datePeriod = this.createDatePeriod(this.dataView);
 
             this.visualSettings = this.formattingSettingsService.populateFormattingSettingsModel(TimeLineSettingsModel, this.dataView);
-            this.visualSettings.setLocalizedOptions(this.localizationManager);
 
             if (!this.initialized) {
                 this.timelineData = {
@@ -690,12 +742,10 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             this.parseJsonFilters(this.visualSettings, <AdvancedFilter[]>(this.options.jsonFilters));
             this.setHighContrastColors();
 
-            this.adjustHeightOfElements(options.viewport.width);
-
+            this.timelineProperties = this.adjustHeightOfElements(this.timelineProperties, this.visualSettings);
             this.timelineGranularityData = new GranularityData(this.datePeriod.startDate, this.datePeriod.endDate);
 
             this.createTimelineData(
-                this.visualSettings,
                 this.datePeriod.startDate,
                 this.datePeriod.endDate,
                 this.timelineGranularityData,
@@ -707,37 +757,9 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
             const adjustedPeriod: IAdjustedFilterDatePeriod = this.adjustFilterDatePeriod();
             const datePeriod: ITimelineDatePeriodBase = this.datePeriod;
-            const granularity: GranularityType = this.visualSettings.granularity.granularity.value
-                ? <GranularityType>this.visualSettings.granularity.granularity.value.value
-                : GranularityType.month;
+            const granularity: GranularityType = this.getGranularityType();
 
-            const isCurrentPeriodSelected: boolean = !this.isForceSelectionReset && this.visualSettings.forceSelection.currentPeriod.value;
-            const isLatestAvailableDateSelected: boolean = !this.isForceSelectionReset && this.visualSettings.forceSelection.latestAvailableDate.value;
-            const isForceSelected: boolean = !this.isForceSelectionReset && (isCurrentPeriodSelected || isLatestAvailableDateSelected);
-            this.isForceSelectionReset = false; // Reset it to default state to allow re-enabling Force Selection
-            let currentForceSelectionResult = { startDate: null, endDate: null };
-
-            if (isCurrentPeriodSelected) {
-                currentForceSelectionResult = ({
-                    endDate: adjustedPeriod.period.endDate,
-                    startDate: adjustedPeriod.period.startDate,
-                } = Timeline.SELECT_CURRENT_PERIOD(datePeriod, granularity, this.calendar));
-            }
-            if (isLatestAvailableDateSelected
-                && (
-                    !isCurrentPeriodSelected
-                    || (isCurrentPeriodSelected
-                        && !currentForceSelectionResult.startDate
-                        && !currentForceSelectionResult.endDate
-                    )
-                )
-            ) {
-                adjustedPeriod.period.endDate = adjustedPeriod.adaptedDataEndDate;
-                ({
-                    endDate: adjustedPeriod.period.endDate,
-                    startDate: adjustedPeriod.period.startDate,
-                } = Timeline.SELECT_PERIOD(datePeriod, granularity, this.calendar, this.datePeriod.endDate));
-            }
+            const isForceSelected: boolean = this.updateDatePeriodOnForceSelection(adjustedPeriod, datePeriod, granularity);
 
             this.updatePrevFilterState(adjustedPeriod, isForceSelected, this.timelineData.filterColumnTarget);
 
@@ -752,11 +774,13 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
             this.renderGranularityFrame(granularity);
 
+            this.svgWidth = Timeline.computeSvgWidth(this.timelineProperties, this.timelineData.timelineDataPoints);
             this.render(
                 this.timelineData,
                 this.visualSettings,
                 this.timelineProperties,
                 options,
+                this.svgWidth
             );
 
             Behavior.bindEvents({
@@ -775,18 +799,45 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 // spyOn changes clearUserSelection, anonymous function is used to have link to spied function
                 clearSelectionHandler: () => { this.clearUserSelection() },
             });
-
         } catch (ex) {
             this.host.eventService.renderingFailed(options, JSON.stringify(ex));
         }
         this.host.eventService.renderingFinished(options);
     }
 
+    private updateDatePeriodOnForceSelection(adjustedPeriod: IAdjustedFilterDatePeriod, datePeriod: ITimelineDatePeriodBase, granularity: GranularityType) {
+        const isCurrentPeriodSelected: boolean = !this.isForceSelectionReset && this.visualSettings.forceSelection.currentPeriod.value;
+        const isLatestAvailableDateSelected: boolean = !this.isForceSelectionReset && this.visualSettings.forceSelection.latestAvailableDate.value;
+        const isForceSelected: boolean = !this.isForceSelectionReset && (isCurrentPeriodSelected || isLatestAvailableDateSelected);
+        this.isForceSelectionReset = false; // Reset it to default state to allow re-enabling Force Selection
+
+        if (isCurrentPeriodSelected) {
+            const currentPeriod = Timeline.SELECT_CURRENT_PERIOD(datePeriod, granularity, this.calendar);
+            adjustedPeriod.period.startDate = currentPeriod.startDate;
+            adjustedPeriod.period.endDate = currentPeriod.endDate;
+        }
+
+        if (isLatestAvailableDateSelected
+            && (
+                !isCurrentPeriodSelected
+                || (isCurrentPeriodSelected
+                    && !adjustedPeriod.period.startDate
+                    && !adjustedPeriod.period.endDate
+                )
+            )) {
+            const latestAvailablePeriod = Timeline.SELECT_PERIOD(datePeriod, granularity, this.calendar, this.datePeriod.endDate);
+            adjustedPeriod.period.startDate = latestAvailablePeriod.startDate;
+            adjustedPeriod.period.endDate = latestAvailablePeriod.endDate;
+        }
+
+        return isForceSelected;
+    }
+
     public fillCells(visSettings: TimeLineSettingsModel): void {
         const dataPoints: ITimelineDataPoint[] = this.timelineData.timelineDataPoints;
 
-        const cellSelection: D3Selection<any, ITimelineDataPoint, any, any> = this.mainGroupSelection
-            .selectAll(Timeline.TimelineSelectors.CellRect.selectorName)
+        const cellSelection: d3Selection<SVGRectElement, ITimelineDataPoint, SVGGElement, unknown> = this.mainGroupSelection
+            .selectAll<SVGRectElement, ITimelineDataPoint>(Timeline.TimelineSelectors.CellRect.selectorName)
             .data(dataPoints);
 
         const cellsSettings: CellsSettingsCard = visSettings.cells;
@@ -798,14 +849,14 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 const isSelected: boolean = Utils.IS_GRANULE_SELECTED(dataPoint, this.timelineData);
 
                 if (visSettings.scrollAutoAdjustment.show.value && isSelected && !singleCaseDone) {
-                    const selectedGranulaPos: number = (<any>(cellSelection.nodes()[index])).x.baseVal.value;
+                    const selectedGranulaPos: number = ((cellSelection.nodes()[index])).x.baseVal.value;
                     this.selectedGranulaPos = selectedGranulaPos;
                     singleCaseDone = true;
                 }
 
                 return isSelected
                     ? cellsSettings.fillSelected.value.value
-                    : (cellsSettings.fillUnselected.value.value || Utils.DefaultCellColor);
+                    : (cellsSettings.fillUnselected?.value?.value || Utils.DefaultCellColor);
             })
             .style("stroke", (dataPoint: ITimelineDataPoint) => {
                 const isSelected: boolean = Utils.IS_GRANULE_SELECTED(dataPoint, this.timelineData);
@@ -821,8 +872,8 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         const dataPoints: ITimelineDataPoint[] = timelineData.timelineDataPoints;
         let totalX: number = 0;
 
-        const cellsSelection: D3Selection<any, ITimelineDataPoint, any, any> = this.cellsSelection
-            .selectAll(Timeline.TimelineSelectors.CellRect.selectorName)
+        const cellsSelection: d3Selection<SVGRectElement, ITimelineDataPoint, SVGGElement, unknown> = this.cellsSelection
+            .selectAll<SVGRectElement, ITimelineDataPoint>(Timeline.TimelineSelectors.CellRect.selectorName)
             .data(dataPoints);
 
         d3SelectAll(`rect.${Timeline.TimelineSelectors.CellRect.className} title`).remove();
@@ -860,9 +911,9 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         timelineData: ITimelineData,
         cellHeight: number,
         cellsYPosition: number,
-    ): D3Selection<any, any, any, any> {
-        const cursorSelection: D3Selection<any, ICursorDataPoint, any, any> = this.cursorGroupSelection
-            .selectAll(Timeline.TimelineSelectors.SelectionCursor.selectorName)
+    ): d3Selection<SVGPathElement, ICursorDataPoint, SVGGElement, unknown> {
+        const cursorSelection: d3Selection<SVGPathElement, ICursorDataPoint, SVGGElement, unknown> = this.cursorGroupSelection
+            .selectAll<SVGPathElement, ICursorDataPoint>(Timeline.TimelineSelectors.SelectionCursor.selectorName)
             .data(timelineData.cursorDataPoints);
 
         cursorSelection
@@ -896,16 +947,16 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                     return cursorDataPoint.cursorIndex * Math.PI + 2 * Math.PI;
                 }),
             )
-            .style("fill", this.visualSettings.cursor.show.value ? this.visualSettings.cursor.color.value.value : "transparent")
+            .style("fill", this.visualSettings.cells.showEdges.value ? this.visualSettings.cells.edgeColor.value.value : "transparent")
     }
 
-    public renderTimeRangeText(timelineData: ITimelineData, rangeHeaderSettings: RangeHeaderSettingsCard): void {
+    public renderTimeRangeText(timelineData: ITimelineData, rangeHeaderSettings: RangeHeaderSettingsCard, svgWidth: number, timelineProperties: ITimelineProperties): void {
         const leftMargin: number = (GranularityNames.length + Timeline.GranularityNamesLength)
-            * this.timelineProperties.elementWidth;
+            * timelineProperties.elementWidth;
 
-        const maxWidth: number = this.svgWidth
+        const maxWidth: number = svgWidth
             - leftMargin
-            - this.timelineProperties.leftMargin
+            - timelineProperties.leftMargin
             - rangeHeaderSettings.textSize.value;
 
         d3SelectAll("g." + Timeline.TimelineSelectors.RangeTextArea.className).remove();
@@ -926,12 +977,12 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
             const actualText: string = dataLabelUtils.getLabelFormattedText(labelFormattedTextOptions);
 
-            const positionOffset: number = Timeline.TimelineMargins.LegendHeight - this.timelineProperties.legendHeight;
+            const positionOffset: number = Timeline.TimelineMargins.LegendHeight - timelineProperties.legendHeight;
             this.rangeTextSelection
                 .classed(Timeline.TimelineSelectors.SelectionRangeContainer.className, true)
 
                 .attr("x", GranularityNames.length
-                    * (this.timelineProperties.elementWidth + this.timelineProperties.leftMargin))
+                    * (timelineProperties.elementWidth + timelineProperties.leftMargin))
                 .attr("y", Timeline.DefaultRangeTextSelectionY - positionOffset)
                 .attr("fill", rangeHeaderSettings.fontColor.value.value)
                 .style("font-size", pixelConverter.fromPointToPixel(rangeHeaderSettings.textSize.value))
@@ -995,9 +1046,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             return null;
         }
 
-        return new AdvancedFilter(
-            target,
-            "And",
+        const conditions: IAdvancedFilterCondition[] = [
             {
                 operator: "GreaterThanOrEqual",
                 value: startDate.toJSON(),
@@ -1006,7 +1055,9 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 operator: "LessThan",
                 value: endDate.toJSON(),
             },
-        );
+        ];
+
+        return new AdvancedFilter(target, "And", conditions);
     }
 
     public clearSelection(target: IFilterColumnTarget): void {
@@ -1017,13 +1068,44 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
     }
 
     public getFormattingModel(): powerbi.visuals.FormattingModel {
+        this.updateFormattingSettingsModel();
+        return this.formattingSettingsService.buildFormattingModel(this.visualSettings);
+    }
+
+    private updateFormattingSettingsModel(): void {
         // These options have no sense if ISO standard was picked
         if (<WeekStandard>this.visualSettings.weeksDeterminationStandards.weekStandard.value.value === WeekStandard.ISO8061) {
             this.visualSettings.weekDay.disabled = true;
             this.visualSettings.calendar.disabled = true;
         }
 
-        return this.formattingSettingsService.buildFormattingModel(this.visualSettings);
+        this.updateLabelsVisibility();
+
+        const isAutoAdjustEnabled: boolean = this.visualSettings.layout.autoAdjust.value;
+        this.visualSettings.layout.topPadding.visible = !isAutoAdjustEnabled;
+        this.visualSettings.layout.bottomPadding.visible = !isAutoAdjustEnabled;
+
+        if (!this.visualSettings.cells.enableManualSizing.value) {
+            this.visualSettings.cells.height.visible = false;
+            this.visualSettings.cells.width.visible = false;
+        }
+
+        if (!this.visualSettings.cells.showEdges.value) {
+            this.visualSettings.cells.edgeColor.visible = false;
+        }
+    }
+
+    /**
+     * The label of the current granularity is always rendered, so only the labels of the higher
+     * granularities can be toggled individually.
+     */
+    private updateLabelsVisibility(): void {
+        const availableLabels: GranularityLabel[] = granularityLevels[this.getGranularityType()] || [];
+        const isDisplayAllEnabled: boolean = this.visualSettings.labels.displayAll.value;
+
+        for (const label of granularityLabels) {
+            this.visualSettings.labels[label].visible = !isDisplayAllEnabled && availableLabels.indexOf(label) !== -1;
+        }
     }
 
     public selectPeriod(granularityType: GranularityType): void {
@@ -1043,9 +1125,9 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         this.visualSettings.granularity.granularity.value = selectedGranularity;
     }
 
-    public onCursorDrag(event: D3DragEvent<any, ICursorDataPoint, ICursorDataPoint>, currentCursor: ICursorDataPoint): void {
-        const mouseEvent: MouseEvent = event.sourceEvent;
-        const cursorOverElement: ITimelineCursorOverElement = this.findCursorOverElement(mouseEvent.x);
+    public onCursorDrag(event: D3DragEvent<SVGPathElement, ICursorDataPoint, ICursorDataPoint>, currentCursor: ICursorDataPoint): void {
+
+        const cursorOverElement: ITimelineCursorOverElement = this.findCursorOverElement(event.x);
 
         if (!cursorOverElement) {
             return;
@@ -1073,7 +1155,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             this.timelineProperties.cellHeight,
             this.timelineProperties.cellsYPosition);
 
-        this.renderTimeRangeText(this.timelineData, this.visualSettings.rangeHeader);
+        this.renderTimeRangeText(this.timelineData, this.visualSettings.rangeHeader, this.svgWidth, this.timelineProperties);
     }
 
     /**
@@ -1141,12 +1223,12 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         // This means that we need to correct it before check.
         let adaptedDataEndDate: Date = null;
         if (this.datePeriod.endDate) {
-            adaptedDataEndDate = new Date(<any>(this.datePeriod.endDate));
+            adaptedDataEndDate = new Date(this.datePeriod.endDate);
             adaptedDataEndDate.setDate(adaptedDataEndDate.getDate() + 1);
         }
 
         if (filterDatePeriod.endDate && adaptedDataEndDate && filterDatePeriod.endDate.getTime() > adaptedDataEndDate.getTime()) {
-            filterDatePeriod.endDate = null;
+            filterDatePeriod.endDate = adaptedDataEndDate;
         }
 
         return {
@@ -1155,31 +1237,118 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         }
     }
 
-    private adjustHeightOfElements(viewportWidth: number): void {
-        this.timelineProperties.legendHeight = 0;
-        if (this.visualSettings.rangeHeader.show.value) {
-            this.timelineProperties.legendHeight = Timeline.TimelineMargins.LegendHeightRange;
+    private applyLayoutSettings(layoutSettings: LayoutSettingsCard, viewport: powerbiVisualsApi.IViewport): void {
+        const isAutoAdjustEnabled: boolean = layoutSettings.autoAdjust.value;
+        const layoutPadding = Timeline.GET_LAYOUT_PADDING(layoutSettings);
+
+        this.rootSelection
+            .attr("drag-resize-disabled", true)
+            .classed(Timeline.TimelineSelectors.AutoAdjustedLayout.className, isAutoAdjustEnabled)
+            .style("overflow-x", Timeline.DefaultOverflow)
+            .style("overflow-y", Timeline.DefaultOverflow)
+            .style("padding-top", pixelConverter.toString(layoutPadding.top))
+            .style("padding-bottom", pixelConverter.toString(layoutPadding.bottom))
+            .style("height", pixelConverter.toString(viewport.height))
+            .style("width", pixelConverter.toString(viewport.width));
+    }
+
+    private static GET_LAYOUT_PADDING(layoutSettings: LayoutSettingsCard): { top: number; bottom: number } {
+        return layoutSettings.autoAdjust.value
+            ? { top: 0, bottom: 0 }
+            : { top: layoutSettings.topPadding.value, bottom: layoutSettings.bottomPadding.value };
+    }
+
+    private adjustHeightOfElements(timelineProperties: ITimelineProperties, settings: TimeLineSettingsModel): ITimelineProperties {
+        const newTimelineProperties: ITimelineProperties = {...timelineProperties};
+        const isPeriodSlicerShown: boolean = settings.granularity.show.value;
+        const periodSlicerPlacement: IPeriodSlicerPlacement = Timeline.GET_PERIOD_SLICER_PLACEMENT(settings.granularity);
+        const isPeriodSlicerAtBottom: boolean = periodSlicerPlacement.isAtBottom;
+
+        newTimelineProperties.legendHeight = 0;
+
+        if (settings.rangeHeader.show.value) {
+            newTimelineProperties.legendHeight = Timeline.TimelineMargins.LegendHeightRange;
         }
-        if (this.visualSettings.granularity.show.value) {
-            this.timelineProperties.legendHeight = Timeline.TimelineMargins.LegendHeight;
+        if (isPeriodSlicerShown && !isPeriodSlicerAtBottom) {
+            newTimelineProperties.legendHeight = Timeline.TimelineMargins.LegendHeight;
+
+            if (settings.rangeHeader.show.value
+                && periodSlicerPlacement.horizontalPosition !== PeriodSlicerHorizontalPosition.left) {
+                newTimelineProperties.legendHeight += Timeline.TimelineMargins.LegendHeightRange;
+            }
         }
+
+        newTimelineProperties.footerHeight = isPeriodSlicerShown && isPeriodSlicerAtBottom
+            ? Timeline.TimelineMargins.LegendHeight
+            : 0;
 
         this.headerWrapperSelection
-            .style("height", this.timelineProperties.legendHeight + "px")
-            .style("width", viewportWidth + "px");
+            .style("height", newTimelineProperties.legendHeight + "px")
+            .style("width", this.viewport.width + "px");
 
         this.headerSelection
-            .attr("height", this.timelineProperties.legendHeight);
+            .attr("height", newTimelineProperties.legendHeight);
+
+        this.footerWrapperSelection
+            .style("height", newTimelineProperties.footerHeight + "px")
+            .style("width", this.viewport.width + "px");
+
+        this.footerSelection
+            .attr("height", newTimelineProperties.footerHeight);
+
+        return newTimelineProperties;
+    }
+
+    private static IS_PERIOD_SLICER_AT_BOTTOM(granularitySettings: GranularitySettingsCard): boolean {
+        return Timeline.GET_PERIOD_SLICER_PLACEMENT(granularitySettings).isAtBottom;
+    }
+
+    private static GET_PERIOD_SLICER_PLACEMENT(granularitySettings: GranularitySettingsCard): IPeriodSlicerPlacement {
+        const position = <PeriodSlicerPosition>granularitySettings.position.value.value;
+
+        return periodSlicerPlacements[position] || periodSlicerPlacements[PeriodSlicerPosition.topLeft];
+    }
+
+    private translateStickyElements(scrollLeft: number, svgWidth: number): void {
+        const maxScrollLeft: number = Math.min(scrollLeft, svgWidth - this.viewport.width);
+        const transform: string = `translate(${maxScrollLeft}, 0)`;
+
+        this.headerSelection.attr("transform", transform);
+        this.footerSelection.attr("transform", transform);
+    }
+
+    /**
+     * When changing granularity from a smaller granularity to bigger one, the scrollWidth of the root div stays the same.
+     * The main content shrinks, but the header is translated and may go farther than the main content.
+     * We need to recompute header's position to prevent it from going too far.
+     * Also, we need to force the browser to recompute the scroll area; otherwise you'll be able to scroll past the main content and the header.
+     */
+    private recomputeScrollPosition(svgWidth: number): void {
+        // apply the pending change
+        this.headerSelection.attr("transform", "translate(0, 0)");
+        this.footerSelection.attr("transform", "translate(0, 0)");
+
+        // force browser to apply the change and recompute scroll area
+        requestAnimationFrame(() => {
+            const target = this.rootSelection.node() as HTMLDivElement;
+            this.translateStickyElements(target?.scrollLeft || 0, svgWidth);
+        })
     }
 
     private renderGranularityFrame(granularity: GranularityType): void {
         d3SelectAll("g." + Timeline.TimelineSelectors.TimelineSlicer.className).remove();
 
+        this.selectorSelection = null;
+
         if (this.visualSettings.granularity.show.value) {
             const startXPoint: number = this.timelineProperties.startXpoint;
             const elementWidth: number = this.timelineProperties.elementWidth;
 
-            this.selectorSelection = this.headerSelection
+            const periodSlicerContainerSelection = Timeline.IS_PERIOD_SLICER_AT_BOTTOM(this.visualSettings.granularity)
+                ? this.footerSelection
+                : this.headerSelection;
+
+            this.selectorSelection = periodSlicerContainerSelection
                 .append("g")
                 .classed(Timeline.TimelineSelectors.TimelineSlicer.className, true);
 
@@ -1225,16 +1394,16 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
     }
 
     private createTimelineData(
-        timelineSettings: TimeLineSettingsModel,
         startDate: Date,
         endDate: Date,
         timelineGranularityData: GranularityData,
         locale: string,
         localizationManager: powerbiVisualsApi.extensibility.ILocalizationManager,
     ) {
-        const { weekStandard, calendarFormat, weekDayFormat } = Timeline.computeCalendarFormat(timelineSettings);
+        const { weekStandard, calendarFormat, weekDayFormat } = Timeline.computeCalendarFormat(this.visualSettings);
 
-        const calendar: Calendar = this.calendarFactory.create(weekStandard, calendarFormat, weekDayFormat);
+        const calendarFormattingSettings: CalendarFormattingSettings = { treatAsEndOfFiscalYear: this.visualSettings.calendar.treatAsEndOfFiscalYear.value };
+        const calendar: Calendar = this.calendarFactory.create(weekStandard, calendarFormat, weekDayFormat, calendarFormattingSettings);
 
         timelineGranularityData.createGranularities(calendar, locale, localizationManager);
         timelineGranularityData.createLabels();
@@ -1255,9 +1424,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 ||
                 actualEndDate.getTime() !== prevEndDate.getTime();
 
-            const granularityType: GranularityType = timelineSettings.granularity.granularity.value
-                ? <GranularityType>timelineSettings.granularity.granularity.value.value
-                : GranularityType.month;
+            const granularityType: GranularityType = this.getGranularityType();
 
             if (!changedSelection) {
                 this.changeGranularity(
@@ -1285,25 +1452,13 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         settings: TimeLineSettingsModel,
         timelineProperties: ITimelineProperties,
         options: powerbiVisualsApi.extensibility.visual.VisualUpdateOptions,
+        svgWidth: number
     ): void {
-        const timelineDatapointCount = this.timelineData.timelineDataPoints
-            .filter((dataPoint: ITimelineDataPoint) => {
-                return dataPoint.index % 1 === 0;
-            })
-            .length;
+        this.recomputeScrollPosition(svgWidth);
 
-        this.svgWidth = Timeline.SvgWidthOffset
-            + this.timelineProperties.cellHeight
-            + timelineProperties.cellWidth * timelineDatapointCount;
+        this.renderTimeRangeText(timelineData, settings.rangeHeader, svgWidth, timelineProperties);
 
-        this.renderTimeRangeText(timelineData, settings.rangeHeader);
-
-        this.rootSelection
-            .attr("drag-resize-disabled", true)
-            .style("overflow-x", Timeline.DefaultOverflow)
-            .style("overflow-y", Timeline.DefaultOverflow)
-            .style("height", pixelConverter.toString(options.viewport.height))
-            .style("width", pixelConverter.toString(options.viewport.width));
+        this.applyLayoutSettings(settings.layout, options.viewport);
 
         const mainAreaHeight: number = timelineProperties.cellsYPosition
             + timelineProperties.cellHeight
@@ -1320,11 +1475,11 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 mainSvgWrapperHeight,
             )))
             .style("width",
-                this.svgWidth < options.viewport.width
+                svgWidth < options.viewport.width
                     ? "100%"
                     : pixelConverter.toString(Math.max(
                         Timeline.MinSizeOfViewport,
-                        this.svgWidth,
+                        svgWidth,
                     )));
 
         this.mainSvgSelection
@@ -1333,11 +1488,6 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 mainSvgHeight,
             )))
             .attr("width", "100%");
-
-        const fixedTranslateString: string = svgManipulation.translate(
-            timelineProperties.leftMargin,
-            timelineProperties.topMargin + this.timelineProperties.startYpoint,
-        );
 
         // Here still Timeline.TimelineMargins.LegendHeight is used because it always must have permanent negative offset.
         const translateString: string = svgManipulation.translate(
@@ -1348,7 +1498,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         this.mainGroupSelection.attr("transform", translateString);
 
         if (this.selectorSelection) {
-            this.selectorSelection.attr("transform", fixedTranslateString);
+            this.positionPeriodSlicer(settings.granularity, options.viewport.width);
         }
 
         this.cursorGroupSelection.attr("transform", translateString);
@@ -1375,6 +1525,18 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         this.scrollAutoFocusFunc(this.selectedGranulaPos);
     }
 
+    private static computeSvgWidth(timelineProperties: ITimelineProperties, dataPoints: ITimelineDataPoint[]): number {
+         const dataPointCount = dataPoints
+            .filter((dataPoint: ITimelineDataPoint) => {
+                return dataPoint.index % 1 === 0;
+            })
+            .length;
+
+        return Timeline.SvgWidthOffset
+            + timelineProperties.cellHeight
+            + timelineProperties.cellWidth * dataPointCount;
+    }
+
     private renderBunchOfLabels(settings: TimeLineSettingsModel): number {
         const extendedLabels = this.timelineData.currentGranularity.getExtendedLabel();
         const granularityType = this.timelineData.currentGranularity.getType();
@@ -1382,7 +1544,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         let yPos: number = 0;
 
         if (settings.labels.show.value) {
-            if (settings.labels.displayAll.value || granularityType === GranularityType.year) {
+            if (settings.labels.displayAll.value || settings.labels.displayYears.value || granularityType === GranularityType.year) {
                 this.renderLabels(
                     extendedLabels.yearLabels,
                     this.yearLabelsSelection,
@@ -1393,7 +1555,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 }
             }
 
-            if (settings.labels.displayAll.value || granularityType === GranularityType.quarter) {
+            if (settings.labels.displayAll.value || settings.labels.displayQuarters.value || granularityType === GranularityType.quarter) {
                 this.renderLabels(
                     extendedLabels.quarterLabels,
                     this.quarterLabelsSelection,
@@ -1404,7 +1566,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 }
             }
 
-            if (settings.labels.displayAll.value || granularityType === GranularityType.month) {
+            if (settings.labels.displayAll.value || settings.labels.displayMonths.value || granularityType === GranularityType.month) {
                 this.renderLabels(
                     extendedLabels.monthLabels,
                     this.monthLabelsSelection,
@@ -1415,7 +1577,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 }
             }
 
-            if (settings.labels.displayAll.value || granularityType === GranularityType.week) {
+            if (settings.labels.displayAll.value || settings.labels.displayWeeks.value || granularityType === GranularityType.week) {
                 this.renderLabels(
                     extendedLabels.weekLabels,
                     this.weekLabelsSelection,
@@ -1426,7 +1588,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
                 }
             }
 
-            if (settings.labels.displayAll.value || granularityType === GranularityType.day) {
+            if (settings.labels.displayAll.value || settings.labels.displayDays.value || granularityType === GranularityType.day) {
                 this.renderLabels(
                     extendedLabels.dayLabels,
                     this.dayLabelsSelection,
@@ -1443,6 +1605,39 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         return yPos;
     }
 
+    /**
+     * A hidden visual reports an empty box, so the slicer stays left-aligned until Power BI
+     * issues the next update with a measurable viewport.
+     */
+    private calculatePeriodSlicerXOffset(granularitySettings: GranularitySettingsCard, viewportWidth: number): number {
+        const leftMargin: number = this.timelineProperties.leftMargin;
+        const horizontalPosition: PeriodSlicerHorizontalPosition = Timeline.GET_PERIOD_SLICER_PLACEMENT(granularitySettings).horizontalPosition;
+
+        if (!this.selectorSelection || horizontalPosition === PeriodSlicerHorizontalPosition.left) {
+            return leftMargin;
+        }
+
+        const periodSlicerNode: SVGGElement = this.selectorSelection.node();
+        const periodSlicerBox: DOMRect = periodSlicerNode?.getBBox();
+
+        if (!periodSlicerBox || !periodSlicerBox.width) {
+            return leftMargin;
+        }
+
+        const xOffset: number = horizontalPosition === PeriodSlicerHorizontalPosition.center
+            ? (viewportWidth - periodSlicerBox.width) / Timeline.PeriodSlicerCenterDivider - periodSlicerBox.x
+            : viewportWidth - this.timelineProperties.rightMargin - periodSlicerBox.width - periodSlicerBox.x;
+
+        return Math.max(leftMargin, xOffset);
+    }
+
+    private positionPeriodSlicer(granularitySettings: GranularitySettingsCard, viewportWidth: number): void {
+        this.selectorSelection.attr("transform", svgManipulation.translate(
+            this.calculatePeriodSlicerXOffset(granularitySettings, viewportWidth),
+            this.timelineProperties.topMargin + this.timelineProperties.startYpoint,
+        ));
+    }
+
     private calculateYOffset(index: number): number {
         if (!this.visualSettings.labels.show.value) {
             return this.timelineProperties.textYPosition;
@@ -1454,19 +1649,19 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
 
     private renderLabels(
         labels: ITimelineLabel[],
-        labelsElement: D3Selection<any, any, any, any>,
+        labelsElement: d3Selection<SVGGElement, unknown, null, undefined>,
         yPosition: number,
         isLast: boolean,
     ): void {
-        const labelTextSelection: D3Selection<any, ITimelineLabel, any, any> = labelsElement
-            .selectAll(Timeline.TimelineSelectors.TextLabel.selectorName);
+        const labelTextSelection: d3Selection<SVGTextElement, ITimelineLabel, SVGGElement, unknown> = labelsElement
+            .selectAll<SVGTextElement, ITimelineLabel>(Timeline.TimelineSelectors.TextLabel.selectorName);
 
         if (!this.visualSettings.labels.show.value) {
             labelTextSelection.remove();
             return;
         }
 
-        const labelsGroupSelection: D3Selection<any, ITimelineLabel, any, any> = labelTextSelection.data(labels);
+        const labelsGroupSelection: d3Selection<SVGTextElement, ITimelineLabel, SVGGElement, unknown> = labelTextSelection.data(labels);
         const fontSize: string = pixelConverter.fromPoint(this.visualSettings.labels.textSize.value);
 
         labelsGroupSelection
@@ -1542,14 +1737,22 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             .selectAll(Timeline.TimelineSelectors.SelectionCursor.selectorName)
             .remove();
 
-        this.mainSvgSelection
+        this.mainSvgSelection.attr("width", 0);
+
+        // The range header and the period slicer live in the header/footer, not in the main svg
+        this.headerSelection
             .selectAll(Timeline.TimelineSelectors.RangeTextArea.selectorName)
             .remove();
 
-        this.mainSvgSelection
-            .attr("width", 0)
+        this.headerSelection
             .selectAll(Timeline.TimelineSelectors.TimelineSlicer.selectorName)
             .remove();
+
+        this.footerSelection
+            .selectAll(Timeline.TimelineSelectors.TimelineSlicer.selectorName)
+            .remove();
+
+        this.selectorSelection = null;
     }
 
     private onCellClickHandler(
@@ -1587,7 +1790,7 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
             timelineProperties.cellsYPosition,
         );
 
-        this.renderTimeRangeText(timelineData, this.visualSettings.rangeHeader);
+        this.renderTimeRangeText(timelineData, this.visualSettings.rangeHeader, this.svgWidth, timelineProperties);
 
         this.setSelection(timelineData);
         this.toggleForceSelectionOptions();
@@ -1623,5 +1826,12 @@ export class Timeline implements powerbiVisualsApi.extensibility.visual.IVisual 
         });
 
         this.isForceSelectionReset = true;
+    }
+
+    private getGranularityType(): GranularityType {
+        const granularityType: GranularityType = this.visualSettings.granularity.granularity.value
+            ? <GranularityType>this.visualSettings.granularity.granularity.value.value
+            : GranularityType.month;
+        return granularityType;
     }
 }
