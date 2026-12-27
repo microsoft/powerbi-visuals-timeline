@@ -834,6 +834,10 @@ describe("Timeline", () => {
             });
 
             it(`current period for 'week' granularity`, () => {
+                // A week that crosses New Year is split into two cells, so pin "today" to mid-year
+                jasmine.clock().install();
+                jasmine.clock().mockDate(new Date(2025, 5, 18));
+
                 for (const granularity of Object.keys(GranularityType)) {
                     if (isNaN(+granularity)) {
                         const currentDate: Date = new Date();
@@ -853,6 +857,8 @@ describe("Timeline", () => {
                         checkSelectedElement(GranularityType.week, 1);
                     }
                 }
+
+                jasmine.clock().uninstall();
             });
 
             it(`current period out of data set for granularity`, () => {
